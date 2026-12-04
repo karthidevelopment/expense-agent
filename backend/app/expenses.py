@@ -9,6 +9,9 @@ from datetime import date, datetime
 
 EDITABLE_FIELDS = {"amount", "category", "note", "spent_on"}
 
+class NotFoundError(ValueError):
+    """Raised when an expense or change id does not exist."""
+
 
 # ---------- small helpers ----------
 
@@ -70,7 +73,7 @@ def _to_public(row: sqlite3.Row) -> dict:
 def _get_row(conn: sqlite3.Connection, expense_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
     if row is None:
-        raise ValueError(f"No expense with id {expense_id}")
+        raise NotFoundError(f"No expense with id {expense_id}")
     return row
 
 
@@ -187,7 +190,7 @@ def undo(conn, history_id) -> dict:
     so an old undo can never overwrite newer edits."""
     h = conn.execute("SELECT * FROM history WHERE id = ?", (history_id,)).fetchone()
     if h is None:
-        raise ValueError(f"No change with id {history_id}")
+         raise NotFoundError(f"No change with id {history_id}")
     if h["action"] == "undo":
         raise ValueError("An undo cannot be undone; make a new edit instead")
     if conn.execute("SELECT 1 FROM history WHERE undoes_id = ?", (history_id,)).fetchone():

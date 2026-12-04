@@ -25,6 +25,10 @@ async def value_error_handler(request: Request, exc: ValueError):
     """Our validation errors are the caller's fault: 400, with the message."""
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
+@app.exception_handler(ex.NotFoundError)
+async def not_found_handler(request: Request, exc: ex.NotFoundError):
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
 
 def get_db():
     """One connection per request, closed afterwards."""
