@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_history_expense ON history(expense_id);
 
 def get_connection(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
     """Open a connection with dict-like rows and foreign keys switched on."""
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
