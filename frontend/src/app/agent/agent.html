@@ -1,0 +1,18 @@
+<main class="chat">
+    <header class="top">
+        <h1>Money agent</h1>
+    </header>
+
+    <section class="messages">
+        @for (m of messages(); track $index) {
+        <div class="bubble" [class.user]="m.from === 'user'">{{ m.text }}</div>
+        }
+    </section>
+
+    <form class="composer" (submit)="$event.preventDefault(); send()">
+        <label for="msg" class="visually-hidden">Message</label>
+        <input id="msg" placeholder="e.g. spent 450 on swiggy today" [value]="draft()"
+            (input)="draft.set($any($event.target).value)" autocomplete="off" />
+        <button type="submit" [disabled]="!draft().trim()">Send</button>
+    </form>
+</main>

@@ -1,0 +1,33 @@
+.shell {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: #f6f7f9;
+}
+
+.content {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 64px;
+    background: #fff;
+    border-top: 1px solid #e5e7eb;
+}
+
+.tabs a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    color: #4b5563;
+    font: 500 15px system-ui, sans-serif;
+}
+
+.tabs a.active {
+    color: #4338ca;
+    font-weight: 700;
+}

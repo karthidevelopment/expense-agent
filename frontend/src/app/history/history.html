@@ -1,0 +1,38 @@
+<main class="page">
+    <header class="top">
+        <h1>History</h1>
+        <label>
+            Month
+            <input type="month" [value]="month()" (change)="changeMonth($any($event.target).value)" />
+        </label>
+    </header>
+
+    @if (error()) {
+    <p class="error">{{ error() }}</p>
+    }
+
+    <section class="summary">
+        <span class="label">Spent this month</span>
+        <span class="total">{{ summary()?.total ?? 0 | currency: 'INR' : 'symbol' : '1.0-2' : 'en-IN' }}</span>
+        @for (c of categories(); track c.name) {
+        <div class="cat">
+            <span>{{ c.name }}</span>
+            <span>{{ c.total | currency: 'INR' : 'symbol' : '1.0-2' : 'en-IN' }}</span>
+        </div>
+        }
+    </section>
+
+    <section class="list">
+        @for (e of expenses(); track e.id) {
+        <div class="row">
+            <div>
+                <div class="note">{{ e.note || e.category }}</div>
+                <div class="meta">{{ e.category }} · {{ e.spent_on | date: 'd MMM' }}</div>
+            </div>
+            <div class="amount">{{ e.amount | currency: 'INR' : 'symbol' : '1.0-2' : 'en-IN' }}</div>
+        </div>
+        } @empty {
+        <p class="empty">No expenses for this month yet.</p>
+        }
+    </section>
+</main>
