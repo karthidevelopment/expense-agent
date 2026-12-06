@@ -1,12 +1,13 @@
 """FastAPI app: the web API in front of the expense functions."""
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import expenses as ex
 from app.db import get_connection, init_db
+from app import agent
 
 
 @asynccontextmanager
@@ -103,3 +104,38 @@ def history(limit: int = 50, conn=Depends(get_db)):
 @app.post("/history/{history_id}/undo")
 def undo(history_id: int, conn=Depends(get_db)):
     return ex.undo(conn, history_id)
+
+# ---------- the agent ----------
+
+class ChatIn(BaseModel):
+    message: str
+
+
+class ConfirmIn(BaseModel):
+    tool: str
+    args: dict
+
+
+def get_chat_fn():
+    """The function that talks to the model. Tests replace it with a fake."""
+    return agent.chat
+
+
+@app.post("/chat")
+def chat(body: ChatIn, conn=Depends(get_db), chat_fn=Depends(get_chat_fn)):
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message is empty")
+    try:
+        return agent.run_agent(conn, body.message, chat_fn=chat_fn)
+    except (ConnectionError, OSError) as err:
+        raise HTTPException(status_code=503, detail="The AI model is not running. Start Ollama.") from err
+
+
+@app.post("/chat/confirm")
+def confirm(body: ConfirmIn, conn=Depends(get_db)):
+    # Never trust the browser: only allow our write tools, and re-check the values.
+    if body.tool not in agent.WRITE_TOOL_NAMES:
+        raise HTTPException(status_code=400, detail=f"Not an allowed action: {body.tool}")
+    agent.describe_action(conn, body.tool, body.args)          # raises ValueError -> 400
+    done = agent.confirm_action(conn, {"tool": body.tool, "args": body.args})
+    return {**done, "reply": "Saved. You can undo this from History."}
