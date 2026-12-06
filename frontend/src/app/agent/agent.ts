@@ -1,9 +1,5 @@
-import { Component, signal } from '@angular/core';
-
-interface ChatMessage {
-  from: 'user' | 'agent';
-  text: string;
-}
+import { Component, inject, signal } from '@angular/core';
+import { ChatStore } from '../chat-store';
 
 @Component({
   selector: 'app-agent',
@@ -12,19 +8,13 @@ interface ChatMessage {
   styleUrl: './agent.scss',
 })
 export class Agent {
-  messages = signal<ChatMessage[]>([
-    { from: 'agent', text: 'Hi! Tell me what you spent, or ask about your spending.' },
-  ]);
+  store = inject(ChatStore);
   draft = signal('');
 
   send() {
     const text = this.draft().trim();
-    if (!text) return;
-    this.messages.update((list) => [
-      ...list,
-      { from: 'user', text },
-      { from: 'agent', text: `You said: "${text}". (The AI connects in Step 4.)` },
-    ]);
+    if (!text || this.store.busy()) return;
+    this.store.send(text);
     this.draft.set('');
   }
 }

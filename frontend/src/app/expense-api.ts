@@ -15,6 +15,23 @@ export interface Summary {
     by_category: Record<string, number>;
 }
 
+export interface PendingAction {
+    tool: string;
+    args: Record<string, unknown>;
+    summary: string;
+}
+
+export interface ChatResponse {
+    reply: string;
+    pending: PendingAction | null;
+}
+
+export interface ConfirmResponse {
+    result: Expense;
+    history_id: number;
+    reply: string;
+}
+
 @Service()
 export class ExpenseApi {
     private http = inject(HttpClient);
@@ -26,5 +43,16 @@ export class ExpenseApi {
 
     getSummary(month: string) {
         return this.http.get<Summary>(`${this.base}/summary`, { params: { month } });
+    }
+
+    chat(message: string) {
+        return this.http.post<ChatResponse>(`${this.base}/chat`, { message });
+    }
+
+    confirm(action: PendingAction) {
+        return this.http.post<ConfirmResponse>(`${this.base}/chat/confirm`, {
+            tool: action.tool,
+            args: action.args,
+        });
     }
 }
