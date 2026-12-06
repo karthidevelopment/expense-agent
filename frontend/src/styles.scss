@@ -15,3 +15,17 @@ body {
 *::after {
     box-sizing: border-box;
 }
+
+/* iPhone Safari zooms into any input smaller than 16px — keep them at 16px */
+input,
+textarea,
+select,
+button {
+    font-size: 16px;
+}
+
+html,
+body {
+    overflow-x: hidden;
+    /* never allow sideways scrolling */
+}

@@ -3,7 +3,7 @@
         <h1>Money agent</h1>
     </header>
 
-    <section class="messages">
+    <section class="messages" #scroller>
         @for (m of store.messages(); track $index; let i = $index) {
         <div class="bubble" [class.user]="m.from === 'user'">
             {{ m.text }}
