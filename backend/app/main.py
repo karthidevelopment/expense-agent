@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app import expenses as ex
 from app.db import get_connection, init_db
 from app import agent
+from app.llm import LLMUnavailable
 
 
 @asynccontextmanager
@@ -117,8 +118,8 @@ class ConfirmIn(BaseModel):
 
 
 def get_chat_fn():
-    """The function that talks to the model. Tests replace it with a fake."""
-    return agent.chat
+    """None = use the provider from backend/.env. Tests replace this with a fake model."""
+    return None
 
 
 @app.post("/chat")
@@ -127,8 +128,8 @@ def chat(body: ChatIn, conn=Depends(get_db), chat_fn=Depends(get_chat_fn)):
         raise HTTPException(status_code=400, detail="Message is empty")
     try:
         return agent.run_agent(conn, body.message, chat_fn=chat_fn)
-    except (ConnectionError, OSError) as err:
-        raise HTTPException(status_code=503, detail="The AI model is not running. Start Ollama.") from err
+    except LLMUnavailable as err:
+        raise HTTPException(status_code=503, detail=str(err)) from err
 
 
 @app.post("/chat/confirm")

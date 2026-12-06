@@ -5,12 +5,10 @@ Step 4.2: read-only tools. The model can look things up, but cannot change data 
 import json
 import re
 from datetime import date
-
-from ollama import chat
-
 from app import expenses as ex
+from app.fast_path import try_fast_path
+from app.llm import make_session
 
-MODEL = "qwen3:4b"
 MAX_STEPS = 5          # safety limit: stop if the model keeps calling tools
 
 CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Utilities", "Subscriptions", "Other"]
@@ -187,46 +185,55 @@ def describe_action(conn, name: str, args: dict) -> str:
     raise ValueError(f"Unknown tool {name!r}")
 
 
-def run_agent(conn, user_message: str, chat_fn=chat, verbose: bool = False) -> dict:
+def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> dict:
     """Loop: ask the model -> run read tools -> give it the results -> repeat.
     Returns {"reply": text, "pending": None} or, for a write tool,
     {"reply": text, "pending": {"tool": name, "args": args, "summary": text}}."""
-    messages = [
-        {"role": "system", "content": system_prompt()},
-        {"role": "user", "content": user_message},
-    ]
+    # 1. Simple "spent X on Y"? Answer instantly with rules, no AI call.
+    args = try_fast_path(user_message)
+    if args:
+        try:
+            summary = describe_action(conn, "add_expense", args)
+        except ValueError:
+            pass                                     # e.g. category missing in DB -> use the AI
+        else:
+            if verbose:
+                print(f"  [fast path] add_expense({args})")
+            return {
+                "reply": "Please confirm:",
+                "pending": {"tool": "add_expense", "args": args, "summary": summary},
+            }
+
+    # 2. Everything else: the AI agent loop (Claude or Ollama, see app/llm.py).
+    session = make_session(system_prompt(), user_message, ALL_TOOLS, chat_fn=chat_fn)
     for _ in range(MAX_STEPS):
-        response = chat_fn(model=MODEL, messages=messages, tools=ALL_TOOLS, think=False)
-        msg = response.message
+        text, calls = session.next()
+        if not calls:                                # no tool needed -> final answer
+            return {"reply": strip_thinking(text), "pending": None}
 
-        if not msg.tool_calls:                       # no tool needed -> final answer
-            return {"reply": strip_thinking(msg.content or ""), "pending": None}
-
-        messages.append(msg)                         # remember what the model asked for
-        for call in msg.tool_calls:
-            name, args = call.function.name, dict(call.function.arguments)
-
-            if name in WRITE_TOOL_NAMES:
+        results = []
+        for call in calls:
+            if call.name in WRITE_TOOL_NAMES:
                 try:
-                    summary = describe_action(conn, name, args)
+                    summary = describe_action(conn, call.name, call.args)
                 except (ValueError, TypeError, KeyError) as err:
                     result = json.dumps({"error": str(err)})       # let the model fix it
                 else:
                     if verbose:
-                        print(f"  [pending] {name}({args})")
+                        print(f"  [pending] {call.name}({call.args})")
                     return {
                         "reply": "Please confirm:",
-                        "pending": {"tool": name, "args": args, "summary": summary},
+                        "pending": {"tool": call.name, "args": call.args, "summary": summary},
                     }
             else:
-                result = run_tool(conn, name, args)
+                result = run_tool(conn, call.name, call.args)
 
             if verbose:
-                print(f"  [tool] {name}({args}) -> {result[:120]}")
-            messages.append({"role": "tool", "tool_name": name, "content": result})
+                print(f"  [tool] {call.name}({call.args}) -> {result[:120]}")
+            results.append((call, result))
+        session.add_results(results)
 
     return {"reply": "Sorry, I couldn't finish that. Please try asking in a simpler way.", "pending": None}
-
 
 def confirm_action(conn, pending: dict) -> dict:
     """Run a write action the user confirmed. Returns the result and the history id for undo."""
