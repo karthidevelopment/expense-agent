@@ -1,0 +1,39 @@
+<main class="login">
+    <h1>Money agent</h1>
+    <p class="sub">{{ mode() === 'login' ? 'Log in to your account' : 'Create your account' }}</p>
+
+    <form (submit)="$event.preventDefault(); submit()">
+        @if (mode() === 'signup') {
+        <label for="name">Name</label>
+        <input id="name" autocomplete="name" [value]="name()" (input)="name.set($any($event.target).value)" />
+        }
+
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="email" required [value]="email()"
+            (input)="email.set($any($event.target).value)" />
+
+        <label for="password">Password</label>
+        <input id="password" type="password" required minlength="10"
+            [attr.autocomplete]="mode() === 'login' ? 'current-password' : 'new-password'" [value]="password()"
+            (input)="password.set($any($event.target).value)" />
+        @if (mode() === 'signup') {
+        <p class="hint">At least 10 characters. A few words together is easy to remember.</p>
+
+        <label for="invite">Invite code</label>
+        <input id="invite" autocomplete="off" required [value]="invite()"
+            (input)="invite.set($any($event.target).value)" />
+        }
+
+        @if (error()) {
+        <p class="error" role="alert">{{ error() }}</p>
+        }
+
+        <button type="submit" [disabled]="busy()">
+            {{ busy() ? 'Please wait…' : mode() === 'login' ? 'Log in' : 'Create account' }}
+        </button>
+    </form>
+
+    <button type="button" class="link" (click)="switchMode()">
+        {{ mode() === 'login' ? 'New here? Create an account' : 'Already have an account? Log in' }}
+    </button>
+</main>

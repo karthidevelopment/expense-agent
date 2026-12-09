@@ -1,6 +1,9 @@
 <main class="page">
     <header class="top">
-        <h1>History</h1>
+        <div>
+            <h1>History</h1>
+            <button type="button" class="logout" (click)="auth.logout()">Log out {{ auth.user()?.email }}</button>
+        </div>
         <label>
             Month
             <input type="month" [value]="month()" (change)="changeMonth($any($event.target).value)" />

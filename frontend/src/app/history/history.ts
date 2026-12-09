@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Expense, ExpenseApi, Summary } from '../expense-api';
+import { Auth } from '../auth';
 
 @Component({
   selector: 'app-history',
@@ -10,6 +11,7 @@ import { Expense, ExpenseApi, Summary } from '../expense-api';
 })
 export class History {
   private api = inject(ExpenseApi);
+  auth = inject(Auth);
 
   month = signal(new Date().toISOString().slice(0, 7));   // e.g. "2026-12"
   expenses = signal<Expense[]>([]);
