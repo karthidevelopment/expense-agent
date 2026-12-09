@@ -21,9 +21,16 @@ MIN_PASSWORD_LENGTH = 10
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DUMMY_HASH = password_hasher.hash("dummy-password-for-timing")
 
+MAX_FAILED_LOGINS = 5          # wrong passwords allowed per email...
+LOCKOUT_MINUTES = 15           # ...within this many minutes
+
 
 class AuthError(Exception):
     """Wrong email/password, or an expired/invalid session."""
+
+
+class TooManyAttempts(Exception):
+    """Too many wrong passwords for this email recently (slows down guessing)."""
 
 
 def _now() -> datetime:
@@ -64,17 +71,37 @@ def get_user(conn, user_id: int) -> dict:
     return user
 
 
+def _recent_failures(conn, email: str) -> int:
+    since = (_now() - timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
+    return conn.execute(
+        "SELECT COUNT(*) FROM login_attempts WHERE email = ? AND created_at >= ?", (email, since)
+    ).fetchone()[0]
+
+
+def _record_failure(conn, email: str) -> None:
+    with conn:
+        conn.execute("INSERT INTO login_attempts (email, created_at) VALUES (?, ?)", (email, _now().isoformat()))
+
+
 def authenticate(conn, email: str, password: str) -> dict:
     """Return the user if email + password are right. Same error either way,
-    so nobody can find out which emails have accounts."""
-    row = conn.execute(
-        "SELECT id, password_hash FROM users WHERE email = ?", ((email or "").strip().lower(),)
-    ).fetchone()
+    so nobody can find out which emails have accounts. After too many wrong
+    passwords for one email, refuse for a while — even the right password."""
+    email = (email or "").strip().lower()
+    if _recent_failures(conn, email) >= MAX_FAILED_LOGINS:
+        raise TooManyAttempts(f"Too many failed attempts. Try again in {LOCKOUT_MINUTES} minutes.")
+
+    row = conn.execute("SELECT id, password_hash FROM users WHERE email = ?", (email,)).fetchone()
     if row is None:
         password_hasher.verify(password or "", DUMMY_HASH)   # take the same time as a real check
+        _record_failure(conn, email)
         raise AuthError("Wrong email or password")
     if not password_hasher.verify(password or "", row["password_hash"]):
+        _record_failure(conn, email)
         raise AuthError("Wrong email or password")
+
+    with conn:                                               # success: start counting from zero again
+        conn.execute("DELETE FROM login_attempts WHERE email = ?", (email,))
     return get_user(conn, row["id"])
 
 

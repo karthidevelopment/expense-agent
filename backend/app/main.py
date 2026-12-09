@@ -39,6 +39,11 @@ async def auth_error_handler(request: Request, exc: auth.AuthError):
     return JSONResponse(status_code=401, content={"detail": str(exc)})
 
 
+@app.exception_handler(auth.TooManyAttempts)
+async def too_many_handler(request: Request, exc: auth.TooManyAttempts):
+    return JSONResponse(status_code=429, content={"detail": str(exc)})
+
+
 @app.exception_handler(ex.NotFoundError)
 async def not_found_handler(request: Request, exc: ex.NotFoundError):
     return JSONResponse(status_code=404, content={"detail": str(exc)})
@@ -126,6 +131,9 @@ def credit(user=Depends(current_user), conn=Depends(get_db)):
 
 # ---------- the agent ----------
 
+MAX_MESSAGE_CHARS = 500        # expense messages are short; long ones cost more and invite tricks
+
+
 class ChatIn(BaseModel):
     message: str
 
@@ -144,6 +152,8 @@ def get_chat_fn():
 def chat(body: ChatIn, user=Depends(current_user), conn=Depends(get_db), chat_fn=Depends(get_chat_fn)):
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Message is empty")
+    if len(body.message) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=400, detail=f"Message is too long (max {MAX_MESSAGE_CHARS} characters)")
     try:
         return agent.run_agent(conn, user["id"], body.message, chat_fn=chat_fn)
     except LLMUnavailable as err:

@@ -109,37 +109,39 @@
     padding: 12px 0;
 }
 
-.logout {
-    margin-top: 4px;
-    padding: 6px 0;
-    background: none;
-    border: none;
-    color: #4338ca;
-    font-size: 13px;
-    cursor: pointer;
-    text-align: left;
-}
-
 .credit {
-    margin-top: 12px;
-    padding: 12px 14px;
-    border-radius: 14px;
+    margin: 8px 0 0;
+    padding: 6px 10px;
+    border-radius: 8px;
     background: #ecfdf5;
-    border: 1px solid #a7f3d0;
     color: #065f46;
+    font-size: 13px;
+    white-space: nowrap;
+    /* always one line */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    /* adds "…" if the screen is too narrow */
 }
 
 .credit.low {
     background: #fef2f2;
-    border-color: #fecaca;
     color: #991b1b;
 }
 
-.credit-main {
-    font-weight: 600;
+.logout {
+    margin-top: 6px;
+    padding: 6px 14px;
+    border: 1px solid #c7d2fe;
+    border-radius: 999px;
+    /* fully rounded "pill" ends */
+    background: #eef2ff;
+    color: #4338ca;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
 }
 
-.credit-sub {
-    margin-top: 2px;
-    font-size: 13px;
+.logout:active {
+    background: #e0e7ff;
+    /* a little darker when tapped */
 }

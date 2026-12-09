@@ -2,7 +2,7 @@
     <header class="top">
         <div>
             <h1>History</h1>
-            <button type="button" class="logout" (click)="auth.logout()">Log out {{ auth.user()?.email }}</button>
+            <button type="button" class="logout" (click)="auth.logout()">Log out {{ auth.user()?.name }}</button>
         </div>
         <label>
             Month
@@ -11,21 +11,12 @@
     </header>
 
     @if (credit(); as c) {
-    <section class="credit" [class.low]="c.paused">
-        <div class="credit-main">
-            AI credit left: ~{{ c.remaining_usd | currency: 'USD' : 'symbol' : '1.2-2' }}
-            of {{ c.start_usd | currency: 'USD' : 'symbol' : '1.2-2' }}
-        </div>
-        <div class="credit-sub">
-            This month: {{ c.month_messages }} AI messages · ~{{ c.month_cost_usd | currency: 'USD' : 'symbol' : '1.2-4'
-            }}
-        </div>
-        @if (c.paused) {
-        <div class="credit-sub">AI paused (below {{ c.pause_below_usd | currency: 'USD' }}). Top up in the Claude
-            Console.
-        </div>
-        }
-    </section>
+    <p class="credit" [class.low]="c.paused">
+        AI credit ~{{ c.remaining_usd | currency: 'USD' : 'symbol' : '1.2-2' }} of {{ c.start_usd | currency: 'USD' :
+        'symbol' : '1.2-2' }}
+        · {{ c.month_messages }} msgs · ~{{ c.month_cost_usd | currency: 'USD' : 'symbol' : '1.2-2' }} this month
+        @if (c.paused) { · AI paused }
+    </p>
     }
 
     @if (error()) {

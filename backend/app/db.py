@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at  TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS login_attempts (
+    email       TEXT    NOT NULL,                  -- failed logins only
+    created_at  TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS expenses (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER REFERENCES users(id),          -- who owns this expense
@@ -64,6 +69,7 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_expenses_user_day ON expenses(user_id, spent_on);
 CREATE INDEX IF NOT EXISTS idx_history_user ON history(user_id);
 CREATE INDEX IF NOT EXISTS idx_history_expense ON history(expense_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(email, created_at);
 """
 
 
