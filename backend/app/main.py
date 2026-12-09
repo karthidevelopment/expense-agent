@@ -6,7 +6,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import expenses as ex
-from app.db import get_connection, init_db
+from app import auth
+from app.auth_routes import router as auth_router
+from app.db import get_connection, get_db, init_db
 from app import agent
 from app.llm import LLMUnavailable
 
@@ -27,18 +29,19 @@ async def value_error_handler(request: Request, exc: ValueError):
     """Our validation errors are the caller's fault: 400, with the message."""
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
+@app.exception_handler(auth.AuthError)
+async def auth_error_handler(request: Request, exc: auth.AuthError):
+    return JSONResponse(status_code=401, content={"detail": str(exc)})
+
+
+app.include_router(auth_router)
+
 @app.exception_handler(ex.NotFoundError)
 async def not_found_handler(request: Request, exc: ex.NotFoundError):
     return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
-def get_db():
-    """One connection per request, closed afterwards."""
-    conn = get_connection()
-    try:
-        yield conn
-    finally:
-        conn.close()
+
 
 
 # ---------- request bodies ----------

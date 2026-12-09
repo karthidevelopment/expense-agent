@@ -69,3 +69,11 @@ def init_db(conn: sqlite3.Connection) -> None:
         [(c,) for c in DEFAULT_CATEGORIES],
     )
     conn.commit()
+
+def get_db():
+    """One connection per request, closed afterwards."""
+    conn = get_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()
