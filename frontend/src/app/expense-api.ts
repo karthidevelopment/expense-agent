@@ -32,6 +32,16 @@ export interface ConfirmResponse {
     reply: string;
 }
 
+export interface CreditStatus {
+    start_usd: number;
+    spent_usd: number;
+    remaining_usd: number;
+    month_messages: number;
+    month_cost_usd: number;
+    pause_below_usd: number;
+    paused: boolean;
+}
+
 @Service()
 export class ExpenseApi {
     private http = inject(HttpClient);
@@ -54,5 +64,9 @@ export class ExpenseApi {
             tool: action.tool,
             args: action.args,
         });
+    }
+
+    getCredit() {
+        return this.http.get<CreditStatus>(`${this.base}/admin/credit`);
     }
 }

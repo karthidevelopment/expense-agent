@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS expenses (
     is_deleted  INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1))
 );
 
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id        INTEGER NOT NULL REFERENCES users(id),
+    provider       TEXT    NOT NULL,                   -- 'claude' or 'ollama'
+    input_tokens   INTEGER NOT NULL,
+    output_tokens  INTEGER NOT NULL,
+    cost_micro_usd INTEGER NOT NULL,                   -- millionths of a dollar (exact integers)
+    created_at     TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER REFERENCES users(id),          -- who made this change

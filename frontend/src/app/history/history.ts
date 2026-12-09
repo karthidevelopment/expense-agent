@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Expense, ExpenseApi, Summary } from '../expense-api';
+import { CreditStatus, Expense, ExpenseApi, Summary } from '../expense-api'
 import { Auth } from '../auth';
 
 @Component({
@@ -16,6 +16,7 @@ export class History {
   month = signal(new Date().toISOString().slice(0, 7));   // e.g. "2026-12"
   expenses = signal<Expense[]>([]);
   summary = signal<Summary | null>(null);
+  credit = signal<CreditStatus | null>(null);
   error = signal('');
 
   categories = computed(() =>
@@ -28,6 +29,9 @@ export class History {
 
   load() {
     this.error.set('');
+    if (this.auth.user()?.is_admin) {
+      this.api.getCredit().subscribe({ next: (c) => this.credit.set(c) });
+    }
     this.api.getSummary(this.month()).subscribe({
       next: (s) => this.summary.set(s),
       error: () => this.error.set('Cannot reach the API. Is the backend running?'),

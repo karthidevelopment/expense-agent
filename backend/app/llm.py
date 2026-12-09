@@ -37,6 +37,9 @@ class OllamaSession:
             from ollama import chat as chat_fn
         self.chat_fn = chat_fn
         self.tools = tools
+        self.provider = "ollama"
+        self.input_tokens = 0       # local model: free, so we don't count its tokens
+        self.output_tokens = 0
         self.messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": user_message},
@@ -91,6 +94,9 @@ class ClaudeSession:
             client = anthropic.Anthropic()          # reads ANTHROPIC_API_KEY from the environment
         self.client = client
         self.system = system
+        self.provider = "claude"
+        self.input_tokens = 0       # added up over all calls in this conversation (for the credit tracker)
+        self.output_tokens = 0
         self.tools = to_claude_tools(tools)
         self.messages = [{"role": "user", "content": user_message}]
 
@@ -110,6 +116,11 @@ class ClaudeSession:
             raise LLMUnavailable("Cannot reach Claude. Check your internet connection.") from err
         except anthropic.APIStatusError as err:
             raise LLMUnavailable(f"Claude API error: {err.message}") from err
+
+        usage = getattr(response, "usage", None)    # every Claude reply reports its token counts
+        if usage is not None:
+            self.input_tokens += usage.input_tokens
+            self.output_tokens += usage.output_tokens
 
         text = "".join(b.text for b in response.content if b.type == "text")
         calls = [

@@ -119,3 +119,27 @@
     cursor: pointer;
     text-align: left;
 }
+
+.credit {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+}
+
+.credit.low {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+}
+
+.credit-main {
+    font-weight: 600;
+}
+
+.credit-sub {
+    margin-top: 2px;
+    font-size: 13px;
+}

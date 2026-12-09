@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from pwdlib import PasswordHash
 
+from app import settings
 from app.expenses import NotFoundError
 
 password_hasher = PasswordHash.recommended()     # Argon2id with safe settings
@@ -58,7 +59,9 @@ def get_user(conn, user_id: int) -> dict:
     row = conn.execute("SELECT id, email, name FROM users WHERE id = ?", (user_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"No user with id {user_id}")
-    return dict(row)
+    user = dict(row)
+    user["is_admin"] = bool(settings.ADMIN_EMAIL) and user["email"] == settings.ADMIN_EMAIL
+    return user
 
 
 def authenticate(conn, email: str, password: str) -> dict:

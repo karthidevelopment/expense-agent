@@ -6,6 +6,7 @@ export interface User {
     id: number;
     email: string;
     name: string;
+    is_admin: boolean;
 }
 
 /** Who is logged in. The session itself lives in an HttpOnly cookie that this

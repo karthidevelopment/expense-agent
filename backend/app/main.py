@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import agent, auth
+from app import agent, auth, usage
 from app import expenses as ex
 from app.auth_routes import current_user
 from app.auth_routes import router as auth_router
@@ -112,6 +112,16 @@ def history(limit: int = 50, user=Depends(current_user), conn=Depends(get_db)):
 @app.post("/history/{history_id}/undo")
 def undo(history_id: int, user=Depends(current_user), conn=Depends(get_db)):
     return ex.undo(conn, user["id"], history_id)
+
+
+# ---------- admin ----------
+
+@app.get("/admin/credit")
+def credit(user=Depends(current_user), conn=Depends(get_db)):
+    """Estimated Claude credit left, across ALL users. Only the admin may see it."""
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admins only")
+    return usage.credit_status(conn)
 
 
 # ---------- the agent ----------

@@ -11,6 +11,7 @@ import re
 from datetime import date
 
 from app import expenses as ex
+from app import usage
 from app.fast_path import try_fast_path
 from app.llm import make_session
 
@@ -221,6 +222,22 @@ def run_agent(conn, user_id: int, user_message: str, chat_fn=None, verbose: bool
 
     # 2. Everything else: the AI agent loop (Claude or Ollama, see app/llm.py).
     session = make_session(system_prompt(), user_message, ALL_TOOLS, chat_fn=chat_fn)
+    if session.provider == "claude" and usage.is_paused(conn):
+        return {
+            "reply": "The AI is paused because the credit is low. Simple entries like "
+                     "'spent 120 on tea' still work.",
+            "pending": None,
+        }
+    try:
+        return _agent_loop(conn, user_id, session, verbose)
+    finally:
+        # count this conversation for the credit tracker (all users share one Claude account);
+        # a Claude call that failed before answering used no tokens, so it isn't counted
+        if session.provider != "claude" or session.input_tokens:
+            usage.record(conn, user_id, session.provider, session.input_tokens, session.output_tokens)
+
+
+def _agent_loop(conn, user_id: int, session, verbose: bool) -> dict:
     for _ in range(MAX_STEPS):
         text, calls = session.next()
         if not calls:                                # no tool needed -> final answer
