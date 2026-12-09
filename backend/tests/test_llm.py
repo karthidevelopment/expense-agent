@@ -2,7 +2,6 @@ from types import SimpleNamespace as NS
 
 from app import agent
 from app import expenses as ex
-from app.db import get_connection, init_db
 from app.llm import ClaudeSession, to_claude_tools
 
 
@@ -33,10 +32,8 @@ def test_tools_converted_to_claude_format():
     assert "input_schema" in tools[0]
 
 
-def test_claude_session_find_then_edit(tmp_path, monkeypatch):
-    conn = get_connection(tmp_path / "t.db")
-    init_db(conn)
-    ex.add_expense(conn, 820, "Food", "Zomato", "2026-12-18")
+def test_claude_session_find_then_edit(conn, uid, monkeypatch):
+    ex.add_expense(conn, uid, 820, "Food", "Zomato", "2026-12-18")
 
     fake = FakeClaude(
         tool_use("t1", "find_expenses", {"text": "zomato"}),
@@ -47,7 +44,7 @@ def test_claude_session_find_then_edit(tmp_path, monkeypatch):
         lambda system, user, tools, chat_fn=None: ClaudeSession(system, user, tools, client=fake),
     )
 
-    out = agent.run_agent(conn, "the zomato on 18 dec was 280")
+    out = agent.run_agent(conn, uid, "the zomato on 18 dec was 280")
     assert out["pending"]["tool"] == "edit_expense"
 
     # the second request must carry the tool result back, linked by the tool_use id
@@ -57,12 +54,10 @@ def test_claude_session_find_then_edit(tmp_path, monkeypatch):
     assert "Zomato" in second[-1]["content"][0]["content"]
 
 
-def test_claude_session_plain_answer(tmp_path, monkeypatch):
-    conn = get_connection(tmp_path / "t.db")
-    init_db(conn)
+def test_claude_session_plain_answer(conn, uid, monkeypatch):
     fake = FakeClaude(text("Hello!"))
     monkeypatch.setattr(
         agent, "make_session",
         lambda system, user, tools, chat_fn=None: ClaudeSession(system, user, tools, client=fake),
     )
-    assert agent.run_agent(conn, "hi") == {"reply": "Hello!", "pending": None}
+    assert agent.run_agent(conn, uid, "hi") == {"reply": "Hello!", "pending": None}

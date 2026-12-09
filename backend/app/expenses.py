@@ -1,7 +1,8 @@
-"""Expense functions. These become the agent's tools later.
+"""Expense functions. These become the agent's tools.
 
-Every function takes an open sqlite3 connection as its first argument,
-so tests can pass a temporary database and the API can pass the real one.
+Every function takes the connection and the **user_id** first. Every query filters
+by user_id, so one user can never see or change another user's data — not even by
+guessing an id. Someone else's expense looks exactly like one that doesn't exist.
 """
 import json
 import sqlite3
@@ -9,8 +10,9 @@ from datetime import date, datetime
 
 EDITABLE_FIELDS = {"amount", "category", "note", "spent_on"}
 
+
 class NotFoundError(ValueError):
-    """Raised when an expense or change id does not exist."""
+    """Raised when an expense or change id does not exist (for this user)."""
 
 
 # ---------- small helpers ----------
@@ -60,7 +62,7 @@ def _snapshot(row: sqlite3.Row) -> dict:
 
 
 def _to_public(row: sqlite3.Row) -> dict:
-    """What callers see: amount in rupees, no internal flags."""
+    """What callers see: amount in rupees, no internal fields."""
     return {
         "id": row["id"],
         "amount": row["amount"] / 100,
@@ -70,18 +72,21 @@ def _to_public(row: sqlite3.Row) -> dict:
     }
 
 
-def _get_row(conn: sqlite3.Connection, expense_id: int) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
-    if row is None:
+def _get_row(conn: sqlite3.Connection, user_id: int, expense_id: int) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT * FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)
+    ).fetchone()
+    if row is None:                 # doesn't exist OR belongs to someone else: same answer
         raise NotFoundError(f"No expense with id {expense_id}")
     return row
 
 
-def _log(conn, expense_id, action, old, new, undoes_id=None) -> int:
+def _log(conn, user_id, expense_id, action, old, new, undoes_id=None) -> int:
     cur = conn.execute(
-        "INSERT INTO history (expense_id, action, old_value, new_value, undoes_id, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO history (user_id, expense_id, action, old_value, new_value, undoes_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
+            user_id,
             expense_id,
             action,
             json.dumps(old) if old is not None else None,
@@ -92,27 +97,28 @@ def _log(conn, expense_id, action, old, new, undoes_id=None) -> int:
     )
     return cur.lastrowid
 
+
 # ---------- the tools ----------
 
-def add_expense(conn, amount, category, note="", spent_on=None) -> dict:
+def add_expense(conn, user_id, amount, category, note="", spent_on=None) -> dict:
     paise = _to_paise(amount)
     category = _check_category(conn, category)
     spent_on = _check_date(spent_on) if spent_on else date.today().isoformat()
     now = _now()
     with conn:  # one transaction: both rows are saved, or neither
         cur = conn.execute(
-            "INSERT INTO expenses (amount, category, note, spent_on, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (paise, category, note.strip(), spent_on, now, now),
+            "INSERT INTO expenses (user_id, amount, category, note, spent_on, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user_id, paise, category, note.strip(), spent_on, now, now),
         )
-        row = _get_row(conn, cur.lastrowid)
-        _log(conn, row["id"], "add", None, _snapshot(row))
+        row = _get_row(conn, user_id, cur.lastrowid)
+        _log(conn, user_id, row["id"], "add", None, _snapshot(row))
     return _to_public(row)
 
 
-def list_expenses(conn, month=None, category=None) -> list[dict]:
-    sql = "SELECT * FROM expenses WHERE is_deleted = 0"
-    params: list = []
+def list_expenses(conn, user_id, month=None, category=None) -> list[dict]:
+    sql = "SELECT * FROM expenses WHERE user_id = ? AND is_deleted = 0"
+    params: list = [user_id]
     if month:
         sql += " AND substr(spent_on, 1, 7) = ?"
         params.append(_check_month(month))
@@ -123,9 +129,9 @@ def list_expenses(conn, month=None, category=None) -> list[dict]:
     return [_to_public(r) for r in conn.execute(sql, params)]
 
 
-def find_expenses(conn, text=None, spent_on=None, category=None) -> list[dict]:
-    sql = "SELECT * FROM expenses WHERE is_deleted = 0"
-    params: list = []
+def find_expenses(conn, user_id, text=None, spent_on=None, category=None) -> list[dict]:
+    sql = "SELECT * FROM expenses WHERE user_id = ? AND is_deleted = 0"
+    params: list = [user_id]
     if text:
         sql += " AND note LIKE ?"
         params.append(f"%{text.strip()}%")
@@ -138,14 +144,15 @@ def find_expenses(conn, text=None, spent_on=None, category=None) -> list[dict]:
     sql += " ORDER BY spent_on DESC, id DESC"
     return [_to_public(r) for r in conn.execute(sql, params)]
 
-def edit_expense(conn, expense_id, **changes) -> dict:
+
+def edit_expense(conn, user_id, expense_id, **changes) -> dict:
     unknown = set(changes) - EDITABLE_FIELDS
     if unknown:
         raise ValueError(f"Cannot edit: {', '.join(sorted(unknown))}")
     if not changes:
         raise ValueError("Nothing to change")
 
-    row = _get_row(conn, expense_id)
+    row = _get_row(conn, user_id, expense_id)
     if row["is_deleted"]:
         raise ValueError(f"Expense {expense_id} is deleted")
 
@@ -163,34 +170,37 @@ def edit_expense(conn, expense_id, **changes) -> dict:
     sets = ", ".join(f"{k} = ?" for k in clean)  # keys come from EDITABLE_FIELDS only
     with conn:
         conn.execute(
-            f"UPDATE expenses SET {sets}, updated_at = ? WHERE id = ?",
-            (*clean.values(), _now(), expense_id),
+            f"UPDATE expenses SET {sets}, updated_at = ? WHERE id = ? AND user_id = ?",
+            (*clean.values(), _now(), expense_id, user_id),
         )
-        new_row = _get_row(conn, expense_id)
-        _log(conn, expense_id, "edit", old, _snapshot(new_row))
+        new_row = _get_row(conn, user_id, expense_id)
+        _log(conn, user_id, expense_id, "edit", old, _snapshot(new_row))
     return _to_public(new_row)
 
 
-def delete_expense(conn, expense_id) -> dict:
-    row = _get_row(conn, expense_id)
+def delete_expense(conn, user_id, expense_id) -> dict:
+    row = _get_row(conn, user_id, expense_id)
     if row["is_deleted"]:
         raise ValueError(f"Expense {expense_id} is already deleted")
     old = _snapshot(row)
     with conn:
         conn.execute(
-            "UPDATE expenses SET is_deleted = 1, updated_at = ? WHERE id = ?",
-            (_now(), expense_id),
+            "UPDATE expenses SET is_deleted = 1, updated_at = ? WHERE id = ? AND user_id = ?",
+            (_now(), expense_id, user_id),
         )
-        new_row = _get_row(conn, expense_id)
-        _log(conn, expense_id, "delete", old, _snapshot(new_row))
+        new_row = _get_row(conn, user_id, expense_id)
+        _log(conn, user_id, expense_id, "delete", old, _snapshot(new_row))
     return _to_public(row)
 
-def undo(conn, history_id) -> dict:
+
+def undo(conn, user_id, history_id) -> dict:
     """Reverse one change. Only the latest change of an expense can be undone,
     so an old undo can never overwrite newer edits."""
-    h = conn.execute("SELECT * FROM history WHERE id = ?", (history_id,)).fetchone()
+    h = conn.execute(
+        "SELECT * FROM history WHERE id = ? AND user_id = ?", (history_id, user_id)
+    ).fetchone()
     if h is None:
-         raise NotFoundError(f"No change with id {history_id}")
+        raise NotFoundError(f"No change with id {history_id}")
     if h["action"] == "undo":
         raise ValueError("An undo cannot be undone; make a new edit instead")
     if conn.execute("SELECT 1 FROM history WHERE undoes_id = ?", (history_id,)).fetchone():
@@ -205,7 +215,7 @@ def undo(conn, history_id) -> dict:
     if latest["id"] != history_id:
         raise ValueError("Only the most recent change to this expense can be undone")
 
-    row = _get_row(conn, h["expense_id"])
+    row = _get_row(conn, user_id, h["expense_id"])
     before = _snapshot(row)
     if h["action"] == "add":
         target = {**before, "is_deleted": 1}           # undo add -> hide it
@@ -215,27 +225,29 @@ def undo(conn, history_id) -> dict:
     with conn:
         conn.execute(
             "UPDATE expenses SET amount = ?, category = ?, note = ?, spent_on = ?, "
-            "is_deleted = ?, updated_at = ? WHERE id = ?",
+            "is_deleted = ?, updated_at = ? WHERE id = ? AND user_id = ?",
             (target["amount"], target["category"], target["note"], target["spent_on"],
-             target["is_deleted"], _now(), h["expense_id"]),
+             target["is_deleted"], _now(), h["expense_id"], user_id),
         )
-        new_row = _get_row(conn, h["expense_id"])
-        _log(conn, h["expense_id"], "undo", before, _snapshot(new_row), undoes_id=history_id)
+        new_row = _get_row(conn, user_id, h["expense_id"])
+        _log(conn, user_id, h["expense_id"], "undo", before, _snapshot(new_row), undoes_id=history_id)
     return {**_to_public(new_row), "is_deleted": bool(new_row["is_deleted"])}
 
 
-def total_by_category(conn, month) -> dict[str, float]:
+def total_by_category(conn, user_id, month) -> dict[str, float]:
     rows = conn.execute(
         "SELECT category, SUM(amount) AS total FROM expenses "
-        "WHERE is_deleted = 0 AND substr(spent_on, 1, 7) = ? "
+        "WHERE user_id = ? AND is_deleted = 0 AND substr(spent_on, 1, 7) = ? "
         "GROUP BY category ORDER BY total DESC",
-        (_check_month(month),),
+        (user_id, _check_month(month)),
     )
     return {r["category"]: r["total"] / 100 for r in rows}
 
 
-def get_history(conn, limit=50) -> list[dict]:
-    rows = conn.execute("SELECT * FROM history ORDER BY id DESC LIMIT ?", (limit,))
+def get_history(conn, user_id, limit=50) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM history WHERE user_id = ? ORDER BY id DESC LIMIT ?", (user_id, limit)
+    )
     return [
         {
             "id": r["id"],

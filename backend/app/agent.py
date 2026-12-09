@@ -1,10 +1,15 @@
 """The agent loop: the model decides which tool to call, our code runs it.
 
-Step 4.2: read-only tools. The model can look things up, but cannot change data yet.
+Read tools run straight away. Write tools (add/edit/delete) are NOT run:
+the agent stops and returns a "pending action" that the user must confirm.
+
+Every function gets the logged-in user's id from the server. The model never sees
+or chooses a user id, so it can only ever work on that user's own expenses.
 """
 import json
 import re
 from datetime import date
+
 from app import expenses as ex
 from app.fast_path import try_fast_path
 from app.llm import make_session
@@ -57,6 +62,12 @@ TOOLS = [
         },
     },
 ]
+
+TOOL_FUNCTIONS = {
+    "total_by_category": ex.total_by_category,
+    "list_expenses": ex.list_expenses,
+    "find_expenses": ex.find_expenses,
+}
 
 WRITE_TOOLS = [
     {
@@ -112,12 +123,15 @@ WRITE_TOOLS = [
 WRITE_TOOL_NAMES = {"add_expense", "edit_expense", "delete_expense"}
 ALL_TOOLS = TOOLS + WRITE_TOOLS
 
-# tool name -> the real Python function (all take conn first)
-TOOL_FUNCTIONS = {
-    "total_by_category": ex.total_by_category,
-    "list_expenses": ex.list_expenses,
-    "find_expenses": ex.find_expenses,
-}
+# The argument names each tool accepts, taken from the tool descriptions above
+ALLOWED_ARGS = {t["function"]["name"]: set(t["function"]["parameters"]["properties"]) for t in ALL_TOOLS}
+
+
+def clean_args(name: str, args: dict) -> dict:
+    """Keep only the arguments this tool is supposed to have. If the model (or a
+    browser) sends extra ones — like "user_id" — they are dropped, never used."""
+    allowed = ALLOWED_ARGS.get(name, set())
+    return {k: v for k, v in (args or {}).items() if k in allowed}
 
 
 def system_prompt() -> str:
@@ -137,14 +151,14 @@ def strip_thinking(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
 
-def run_tool(conn, name: str, args: dict) -> str:
-    """Run one tool and return its result as text for the model.
+def run_tool(conn, user_id: int, name: str, args: dict) -> str:
+    """Run one read tool for this user and return its result as text for the model.
     Errors are returned too, so the model can read them and correct itself."""
     func = TOOL_FUNCTIONS.get(name)
     if func is None:
         return json.dumps({"error": f"Unknown tool {name!r}"})
     try:
-        return json.dumps(func(conn, **args))
+        return json.dumps(func(conn, user_id, **clean_args(name, args)))     # user_id from the session, not the model
     except (ValueError, TypeError) as err:
         return json.dumps({"error": str(err)})
 
@@ -153,9 +167,10 @@ def _rupees(amount) -> str:
     return f"₹{float(amount):,.2f}".replace(".00", "")
 
 
-def describe_action(conn, name: str, args: dict) -> str:
+def describe_action(conn, user_id: int, name: str, args: dict) -> str:
     """Check a write action BEFORE asking the user, and describe it in plain words.
     Raises ValueError if the action is invalid (the model then gets the error and can retry)."""
+    args = clean_args(name, args)
     if name == "add_expense":
         ex._to_paise(args.get("amount"))
         category = ex._check_category(conn, args.get("category", ""))
@@ -164,7 +179,7 @@ def describe_action(conn, name: str, args: dict) -> str:
         return f"Add {_rupees(args['amount'])} · {category}{note} · {day}"
 
     if name in {"edit_expense", "delete_expense"}:
-        row = ex._get_row(conn, int(args.get("expense_id", 0)))
+        row = ex._get_row(conn, user_id, int(args.get("expense_id", 0)))   # only this user's rows
         if row["is_deleted"]:
             raise ValueError(f"Expense {row['id']} is already deleted")
         current = f"{_rupees(row['amount'] / 100)} · {row['category']} · {row['note'] or '-'} · {row['spent_on']}"
@@ -185,7 +200,7 @@ def describe_action(conn, name: str, args: dict) -> str:
     raise ValueError(f"Unknown tool {name!r}")
 
 
-def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> dict:
+def run_agent(conn, user_id: int, user_message: str, chat_fn=None, verbose: bool = False) -> dict:
     """Loop: ask the model -> run read tools -> give it the results -> repeat.
     Returns {"reply": text, "pending": None} or, for a write tool,
     {"reply": text, "pending": {"tool": name, "args": args, "summary": text}}."""
@@ -193,7 +208,7 @@ def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> d
     args = try_fast_path(user_message)
     if args:
         try:
-            summary = describe_action(conn, "add_expense", args)
+            summary = describe_action(conn, user_id, "add_expense", args)
         except ValueError:
             pass                                     # e.g. category missing in DB -> use the AI
         else:
@@ -215,7 +230,7 @@ def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> d
         for call in calls:
             if call.name in WRITE_TOOL_NAMES:
                 try:
-                    summary = describe_action(conn, call.name, call.args)
+                    summary = describe_action(conn, user_id, call.name, call.args)
                 except (ValueError, TypeError, KeyError) as err:
                     result = json.dumps({"error": str(err)})       # let the model fix it
                 else:
@@ -223,10 +238,10 @@ def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> d
                         print(f"  [pending] {call.name}({call.args})")
                     return {
                         "reply": "Please confirm:",
-                        "pending": {"tool": call.name, "args": call.args, "summary": summary},
+                        "pending": {"tool": call.name, "args": clean_args(call.name, call.args), "summary": summary},
                     }
             else:
-                result = run_tool(conn, call.name, call.args)
+                result = run_tool(conn, user_id, call.name, call.args)
 
             if verbose:
                 print(f"  [tool] {call.name}({call.args}) -> {result[:120]}")
@@ -235,16 +250,18 @@ def run_agent(conn, user_message: str, chat_fn=None, verbose: bool = False) -> d
 
     return {"reply": "Sorry, I couldn't finish that. Please try asking in a simpler way.", "pending": None}
 
-def confirm_action(conn, pending: dict) -> dict:
+
+def confirm_action(conn, user_id: int, pending: dict) -> dict:
     """Run a write action the user confirmed. Returns the result and the history id for undo."""
-    name, args = pending["tool"], dict(pending["args"])
+    name = pending["tool"]
+    args = clean_args(name, pending["args"])
     if name == "add_expense":
-        result = ex.add_expense(conn, **args)
+        result = ex.add_expense(conn, user_id, **args)
     elif name == "edit_expense":
-        result = ex.edit_expense(conn, int(args.pop("expense_id")), **args)
+        result = ex.edit_expense(conn, user_id, int(args.pop("expense_id")), **args)
     elif name == "delete_expense":
-        result = ex.delete_expense(conn, int(args["expense_id"]))
+        result = ex.delete_expense(conn, user_id, int(args["expense_id"]))
     else:
         raise ValueError(f"Unknown tool {name!r}")
-    history_id = ex.get_history(conn, limit=1)[0]["id"]
+    history_id = ex.get_history(conn, user_id, limit=1)[0]["id"]
     return {"result": result, "history_id": history_id}
