@@ -33,6 +33,21 @@ CREATE TABLE IF NOT EXISTS history (
     created_at  TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT    NOT NULL UNIQUE,         -- stored lower-case
+    name          TEXT    NOT NULL DEFAULT '',
+    password_hash TEXT    NOT NULL,                -- never the password itself
+    created_at    TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT    PRIMARY KEY,               -- hash of the cookie value
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT    NOT NULL,
+    expires_at  TEXT    NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_expenses_spent_on ON expenses(spent_on);
 CREATE INDEX IF NOT EXISTS idx_history_expense ON history(expense_id);
 """
