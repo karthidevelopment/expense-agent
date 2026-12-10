@@ -4,7 +4,7 @@ from pathlib import Path
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "expenses.db"
 
-DEFAULT_CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Utilities", "Subscriptions", "Other"]
+DEFAULT_CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Utilities", "Subscriptions", "Other", "Loans", "Gifts", "Medical", "Education", "Entertainment", "Travel", "Charity"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS categories (

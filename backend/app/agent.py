@@ -14,10 +14,9 @@ from app import expenses as ex
 from app import usage
 from app.fast_path import try_fast_path
 from app.llm import make_session
+from app.db import DEFAULT_CATEGORIES as CATEGORIES
 
 MAX_STEPS = 5          # safety limit: stop if the model keeps calling tools
-
-CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Utilities", "Subscriptions", "Other"]
 
 TOOLS = [
     {
@@ -75,8 +74,9 @@ WRITE_TOOLS = [
         "type": "function",
         "function": {
             "name": "add_expense",
-            "description": "Record a new expense. Groceries = vegetables, fruits, supermarket. "
-                           "Food = restaurants, Swiggy, Zomato. Subscriptions = Netflix, Spotify, apps.",
+            "description": "Record a new expense. Food = restaurants, Swiggy, Zomato. "
+               "Groceries = vegetables, fruits, supermarket. "
+               "Subscriptions = Netflix, Spotify, apps. Loans = EMI.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -133,7 +133,6 @@ def clean_args(name: str, args: dict) -> dict:
     browser) sends extra ones — like "user_id" — they are dropped, never used."""
     allowed = ALLOWED_ARGS.get(name, set())
     return {k: v for k, v in (args or {}).items() if k in allowed}
-
 
 def system_prompt() -> str:
     return (
